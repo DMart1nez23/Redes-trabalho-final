@@ -3,18 +3,94 @@
 #include <string.h>
 #include <arpa/inet.h>
 #include <unistd.h>
+#include <net/if.h>
+#include <sys/ioctl.h> 
 #include "packet.h"
+
+
+// ADIÇÃO 1
+#include "arp.h"
+#include <pthread.h>
+
+#define MY_IP  "10.0.0.3"
+#define MY_MAC "AA:00:00:00:00:03"
+typedef struct { char ip[IP_LEN]; char mac[MAC_LEN]; } ListenerArgs;
+void* listener_thread(void* arg) {
+    ListenerArgs* a = (ListenerArgs*)arg;
+    arp_listener(a->ip, a->mac);
+    return NULL;
+}
 
 #define PORT 8080
 
 // TODO: Implementar estruturas de tabela de roteamento
-// TODO: Implementar estruturas de tabela ARP
+
+int get_interface_info(char* ip_out, char* mac_out, char* bcast_out) {
+    struct ifreq ifr;
+    int sockfd = socket(AF_INET, SOCK_DGRAM, 0);
+
+    memset(&ifr, 0, sizeof(ifr));
+    strncpy(ifr.ifr_name, "eth0", IFNAMSIZ - 1);
+
+    // ── IP ────────────────────────────────────────────────────────
+    if (ioctl(sockfd, SIOCGIFADDR, &ifr) < 0) {
+        close(sockfd);
+        return 0;
+    }
+    strncpy(ip_out,
+            inet_ntoa(((struct sockaddr_in*)&ifr.ifr_addr)->sin_addr),
+            IP_LEN - 1);
+
+    // ── MAC ───────────────────────────────────────────────────────
+    if (ioctl(sockfd, SIOCGIFHWADDR, &ifr) < 0) {
+        close(sockfd);
+        return 0;
+    }
+    unsigned char* mac = (unsigned char*)ifr.ifr_hwaddr.sa_data;
+    // ifr_hwaddr.sa_data = 6 bytes brutos do MAC
+    snprintf(mac_out, MAC_LEN, "%02X:%02X:%02X:%02X:%02X:%02X",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    // snprintf: formata os 6 bytes em "AA:BB:CC:DD:EE:FF"
+
+    // ── BROADCAST ─────────────────────────────────────────────────
+    if (ioctl(sockfd, SIOCGIFBRDADDR, &ifr) < 0) {
+        close(sockfd);
+        return 0;
+    }
+    strncpy(bcast_out,
+            inet_ntoa(((struct sockaddr_in*)&ifr.ifr_broadaddr)->sin_addr),
+            IP_LEN - 1);
+
+    close(sockfd);
+    return 1;
+}
 
 int main() {
+    setvbuf(stdout, NULL, _IONBF, 0);
     int sockfd;
     struct sockaddr_in router_addr, next_hop_addr;
     Packet pkt;
     socklen_t addr_len = sizeof(struct sockaddr_in);
+
+    ARPCache arp_cache;
+    memset(&arp_cache, 0, sizeof(ARPCache));
+    char my_ip[IP_LEN];
+    char my_mac[MAC_LEN];
+    char broadcast_ip[IP_LEN];
+
+    if (!get_interface_info(my_ip, my_mac, broadcast_ip)) {
+        printf("[Router] Falha ao descobrir informações da interface.\n");
+        return 1;
+    }
+
+    printf("[Router] IP: %s | MAC: %s | Broadcast: %s\n",
+        my_ip, my_mac, broadcast_ip);
+    pthread_t tid;
+    ListenerArgs args;
+    strncpy(args.ip,  MY_IP,  IP_LEN  - 1);
+    strncpy(args.mac, MY_MAC, MAC_LEN - 1);
+    pthread_create(&tid, NULL, listener_thread, &args);
+
 
     sockfd = socket(AF_INET, SOCK_DGRAM, 0);
     router_addr.sin_family = AF_INET;
@@ -42,16 +118,14 @@ int main() {
         char next_hop_ip[16] = "10.0.0.4"; // Assumindo .4 como nosso receiver no Docker
         printf("[Router] Rota encontrada. Próximo salto: %s\n", next_hop_ip);
 
-        // 3. Resolução ARP 
-        // TODO: Fazer o lookup na tabela ARP
-
-        // 4. Forwarding
+        // 3. Resolução ARP + Forwarding
         next_hop_addr.sin_family = AF_INET;
         next_hop_addr.sin_port = htons(PORT);
         inet_pton(AF_INET, next_hop_ip, &next_hop_addr.sin_addr);
 
         printf("[Router] Forwarding pacote para %s... Novo TTL: %d\n", next_hop_ip, pkt.ttl);
-        sendto(sockfd, &pkt, sizeof(Packet), 0, (const struct sockaddr *) &next_hop_addr, sizeof(next_hop_addr));
+        arp_sendto(sockfd, &pkt, sizeof(Packet),
+                   MY_IP, MY_MAC, next_hop_ip, broadcast_ip, &arp_cache);    
     }
     return 0;
 }

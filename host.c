@@ -4,8 +4,18 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include "packet.h"
+#include "arp.h"
+#include <pthread.h>
 
 #define PORT 8080
+
+typedef struct { char ip[IP_LEN]; char mac[MAC_LEN]; } ListenerArgs;
+
+void* listener_thread(void* arg) {
+    ListenerArgs* a = (ListenerArgs*)arg;
+    arp_listener(a->ip, a->mac);
+    return NULL;
+}
 
 void run_receiver() {
     int sockfd;
@@ -50,6 +60,16 @@ void run_sender(const char* router_ip, const char* target_ip) {
 }
 
 int main(int argc, char *argv[]) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+
+    pthread_t tid;
+    ListenerArgs args;
+
+    strncpy(args.ip,  "10.0.0.4",         IP_LEN  - 1);
+    strncpy(args.mac, "AA:00:00:00:00:04", MAC_LEN - 1);
+    pthread_create(&tid, NULL, listener_thread, &args);
+
+
     if (argc > 1 && strcmp(argv[1], "receber") == 0) {
         run_receiver();
     } else if (argc == 4 && strcmp(argv[1], "enviar") == 0) {

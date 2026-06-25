@@ -6,7 +6,7 @@ services:
     volumes:
       - .:/app
     working_dir: /app
-    command: bash -c "gcc host.c -o host && sleep 5 && ./host send 10.0.0.3 10.0.0.4"
+    command: bash -c "gcc host.c arp.c -o host -lpthread && sleep 5 && ./host enviar 10.0.0.3 10.0.0.4"
     networks:
       sim_net:
         ipv4_address: 10.0.0.2
@@ -16,7 +16,8 @@ services:
     volumes:
       - .:/app
     working_dir: /app
-    command: bash -c "gcc router.c -o router && ./router"
+    command: bash -c "gcc router.c arp.c -o router -lpthread && ./router"
+    restart: unless-stopped
     networks:
       sim_net:
         ipv4_address: 10.0.0.3
@@ -26,7 +27,8 @@ services:
     volumes:
       - .:/app
     working_dir: /app
-    command: bash -c "gcc host.c -o host && ./host receive"
+    command: bash -c "gcc host.c arp.c -o host -lpthread && ./host receber"
+    restart: unless-stopped
     networks:
       sim_net:
         ipv4_address: 10.0.0.4
