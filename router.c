@@ -3,7 +3,10 @@
 #include <string.h>
 #include <arpa/inet.h>
 #include <unistd.h>
+#include <net/if.h>
+#include <sys/ioctl.h> 
 #include "packet.h"
+
 
 // ADIÇÃO 1
 #include "arp.h"
@@ -22,18 +25,38 @@ void* listener_thread(void* arg) {
 
 // TODO: Implementar estruturas de tabela de roteamento
 
-int get_broadcast(char* bcast_out) {
+int get_interface_info(char* ip_out, char* mac_out, char* bcast_out) {
     struct ifreq ifr;
     int sockfd = socket(AF_INET, SOCK_DGRAM, 0);
 
     memset(&ifr, 0, sizeof(ifr));
     strncpy(ifr.ifr_name, "eth0", IFNAMSIZ - 1);
 
+    // ── IP ────────────────────────────────────────────────────────
+    if (ioctl(sockfd, SIOCGIFADDR, &ifr) < 0) {
+        close(sockfd);
+        return 0;
+    }
+    strncpy(ip_out,
+            inet_ntoa(((struct sockaddr_in*)&ifr.ifr_addr)->sin_addr),
+            IP_LEN - 1);
+
+    // ── MAC ───────────────────────────────────────────────────────
+    if (ioctl(sockfd, SIOCGIFHWADDR, &ifr) < 0) {
+        close(sockfd);
+        return 0;
+    }
+    unsigned char* mac = (unsigned char*)ifr.ifr_hwaddr.sa_data;
+    // ifr_hwaddr.sa_data = 6 bytes brutos do MAC
+    snprintf(mac_out, MAC_LEN, "%02X:%02X:%02X:%02X:%02X:%02X",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    // snprintf: formata os 6 bytes em "AA:BB:CC:DD:EE:FF"
+
+    // ── BROADCAST ─────────────────────────────────────────────────
     if (ioctl(sockfd, SIOCGIFBRDADDR, &ifr) < 0) {
         close(sockfd);
         return 0;
     }
-
     strncpy(bcast_out,
             inet_ntoa(((struct sockaddr_in*)&ifr.ifr_broadaddr)->sin_addr),
             IP_LEN - 1);
@@ -43,6 +66,7 @@ int get_broadcast(char* bcast_out) {
 }
 
 int main() {
+    setvbuf(stdout, NULL, _IONBF, 0);
     int sockfd;
     struct sockaddr_in router_addr, next_hop_addr;
     Packet pkt;
@@ -50,11 +74,17 @@ int main() {
 
     ARPCache arp_cache;
     memset(&arp_cache, 0, sizeof(ARPCache));
+    char my_ip[IP_LEN];
+    char my_mac[MAC_LEN];
     char broadcast_ip[IP_LEN];
-    if (!get_broadcast(broadcast_ip)) {
-        printf("[Router] Falha ao descobrir broadcast.\n");
+
+    if (!get_interface_info(my_ip, my_mac, broadcast_ip)) {
+        printf("[Router] Falha ao descobrir informações da interface.\n");
         return 1;
     }
+
+    printf("[Router] IP: %s | MAC: %s | Broadcast: %s\n",
+        my_ip, my_mac, broadcast_ip);
     pthread_t tid;
     ListenerArgs args;
     strncpy(args.ip,  MY_IP,  IP_LEN  - 1);

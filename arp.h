@@ -1,6 +1,21 @@
-// no arp.h — adiciona estas declarações:
+#ifndef ARP_H
+#define ARP_H
 
-// cache ARP global — uma única instância para o processo inteiro
+#include <arpa/inet.h>
+
+#define ARP_PORT    5555
+#define ARP_REQUEST 1
+#define ARP_REPLY   2
+#define MAC_LEN     18
+#define IP_LEN      16
+
+typedef struct {
+    int  type;
+    char sender_ip[IP_LEN];
+    char sender_mac[MAC_LEN];
+    char target_ip[IP_LEN];
+} ARPMessage;
+
 typedef struct {
     char ip[IP_LEN];
     char mac[MAC_LEN];
@@ -14,18 +29,17 @@ typedef struct {
     int           count;
 } ARPCache;
 
-// sendto que passa pelo ARP antes de enviar
-// mesmos parâmetros do sendto original + ip/mac próprios + broadcast
-int arp_sendto(
-    int         sockfd,
-    void*       buf,
-    size_t      len,
-    const char* my_ip,
-    const char* my_mac,
-    const char* target_ip,
-    const char* broadcast_ip,
-    ARPCache*   cache
-);
+int  arp_resolve(const char* my_ip, const char* my_mac,
+                 const char* target_ip, char* mac_out,
+                 const char* broadcast_ip);
 
-// imprime o estado atual do cache ARP
+void arp_listener(const char* my_ip, const char* my_mac);
+
+int  arp_sendto(int sockfd, void* buf, size_t len,
+                const char* my_ip, const char* my_mac,
+                const char* target_ip, const char* broadcast_ip,
+                ARPCache* cache);
+
 void arp_cache_print(const ARPCache* cache);
+
+#endif
