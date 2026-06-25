@@ -38,7 +38,7 @@ void run_receiver() {
     }
 }
 
-void run_sender(const char* router_ip, const char* target_ip) {
+void run_sender(const char* router_ip, const char* target_ip, int ttl) {
     int sockfd;
     struct sockaddr_in router_addr;
     Packet pkt;
@@ -51,7 +51,7 @@ void run_sender(const char* router_ip, const char* target_ip) {
     // Criar um pacote
     strcpy(pkt.src_ip, "10.0.0.2"); 
     strcpy(pkt.dst_ip, target_ip);
-    pkt.ttl = 5;
+    pkt.ttl = ttl;
     strcpy(pkt.data, "Olá do Emisor!");
 
     printf("Enviando pacote para o roteador (%s) com destino a %s...\n", router_ip, target_ip);
@@ -72,10 +72,11 @@ int main(int argc, char *argv[]) {
 
     if (argc > 1 && strcmp(argv[1], "receber") == 0) {
         run_receiver();
-    } else if (argc == 4 && strcmp(argv[1], "enviar") == 0) {
-        run_sender(argv[2], argv[3]);
+    } else if ((argc == 4 || argc == 5) && strcmp(argv[1], "enviar") == 0) {
+        int ttl = (argc == 5) ? atoi(argv[4]) : 5;   // TTL opcional (default 5)
+        run_sender(argv[2], argv[3], ttl);
     } else {
-        printf("Modo de uso: %s receber | enviar <ip_roteador> <ip_destino>\n", argv[0]);
+        printf("Modo de uso: %s receber | enviar <ip_roteador> <ip_destino> [ttl]\n", argv[0]);
     }
     return 0;
 }

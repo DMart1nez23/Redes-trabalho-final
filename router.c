@@ -4,12 +4,13 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <net/if.h>
-#include <sys/ioctl.h> 
+#include <sys/ioctl.h>
 #include "packet.h"
 
 
 // ADIÇÃO 1
 #include "arp.h"
+#include "routing.h"
 #include <pthread.h>
 
 #define MY_IP  "10.0.0.3"
@@ -23,7 +24,7 @@ void* listener_thread(void* arg) {
 
 #define PORT 8080
 
-// TODO: Implementar estruturas de tabela de roteamento
+// Tabela de roteamento implementada em routing.c / routing.h
 
 int get_interface_info(char* ip_out, char* mac_out, char* bcast_out) {
     struct ifreq ifr;
@@ -32,7 +33,6 @@ int get_interface_info(char* ip_out, char* mac_out, char* bcast_out) {
     memset(&ifr, 0, sizeof(ifr));
     strncpy(ifr.ifr_name, "eth0", IFNAMSIZ - 1);
 
-    // ── IP ────────────────────────────────────────────────────────
     if (ioctl(sockfd, SIOCGIFADDR, &ifr) < 0) {
         close(sockfd);
         return 0;
@@ -41,18 +41,14 @@ int get_interface_info(char* ip_out, char* mac_out, char* bcast_out) {
             inet_ntoa(((struct sockaddr_in*)&ifr.ifr_addr)->sin_addr),
             IP_LEN - 1);
 
-    // ── MAC ───────────────────────────────────────────────────────
     if (ioctl(sockfd, SIOCGIFHWADDR, &ifr) < 0) {
         close(sockfd);
         return 0;
     }
     unsigned char* mac = (unsigned char*)ifr.ifr_hwaddr.sa_data;
-    // ifr_hwaddr.sa_data = 6 bytes brutos do MAC
     snprintf(mac_out, MAC_LEN, "%02X:%02X:%02X:%02X:%02X:%02X",
              mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-    // snprintf: formata os 6 bytes em "AA:BB:CC:DD:EE:FF"
 
-    // ── BROADCAST ─────────────────────────────────────────────────
     if (ioctl(sockfd, SIOCGIFBRDADDR, &ifr) < 0) {
         close(sockfd);
         return 0;
@@ -74,12 +70,20 @@ int main() {
 
     ARPCache arp_cache;
     memset(&arp_cache, 0, sizeof(ARPCache));
+
+    // Etapa 2: monta a tabela de roteamento
+    RoutingTable routing_table;
+    routing_init(&routing_table);
+    routing_add(&routing_table, "10.0.0.4", 32, "10.0.0.4"); // rota especifica do receiver
+    routing_add(&routing_table, "10.0.0.0", 24, "10.0.0.4"); // rede local -> gateway
+    routing_print(&routing_table);
+
     char my_ip[IP_LEN];
     char my_mac[MAC_LEN];
     char broadcast_ip[IP_LEN];
 
     if (!get_interface_info(my_ip, my_mac, broadcast_ip)) {
-        printf("[Router] Falha ao descobrir informações da interface.\n");
+        printf("[Router] Falha ao descobrir informacoes da interface.\n");
         return 1;
     }
 
@@ -103,29 +107,36 @@ int main() {
     while(1) {
         struct sockaddr_in client_addr;
         recvfrom(sockfd, &pkt, sizeof(Packet), 0, (struct sockaddr *) &client_addr, &addr_len);
-        
+
         printf("\n[Router] Pacote recebido destinado a %s. TTL atual: %d\n", pkt.dst_ip, pkt.ttl);
 
-        // 1. Check de TTL 
+        // 1. Check de TTL
         pkt.ttl--;
         if (pkt.ttl <= 0) {
             printf("[Router] Pacote descartado! TTL expirado.\n");
             continue;
         }
 
-        // 2. Tabela de roteamento Lookup 
-        // TODO: Fazer o lookup na tabela de roteamento
-        char next_hop_ip[16] = "10.0.0.4"; // Assumindo .4 como nosso receiver no Docker
-        printf("[Router] Rota encontrada. Próximo salto: %s\n", next_hop_ip);
+        // 2. Tabela de roteamento Lookup (Longest Prefix Match)
+        const char* found = routing_lookup(&routing_table, pkt.dst_ip);
+        if (found == NULL) {
+            printf("[Router] ERRO: rota nao encontrada para %s. Pacote descartado.\n",
+                   pkt.dst_ip);
+            continue;
+        }
+        char next_hop_ip[16];
+        strncpy(next_hop_ip, found, sizeof(next_hop_ip) - 1);
+        next_hop_ip[sizeof(next_hop_ip) - 1] = '\0';
+        printf("[Router] Rota encontrada. Proximo salto: %s\n", next_hop_ip);
 
-        // 3. Resolução ARP + Forwarding
+        // 3. Resolucao ARP + Forwarding
         next_hop_addr.sin_family = AF_INET;
         next_hop_addr.sin_port = htons(PORT);
         inet_pton(AF_INET, next_hop_ip, &next_hop_addr.sin_addr);
 
         printf("[Router] Forwarding pacote para %s... Novo TTL: %d\n", next_hop_ip, pkt.ttl);
         arp_sendto(sockfd, &pkt, sizeof(Packet),
-                   MY_IP, MY_MAC, next_hop_ip, broadcast_ip, &arp_cache);    
+                   MY_IP, MY_MAC, next_hop_ip, broadcast_ip, &arp_cache);
     }
     return 0;
 }
