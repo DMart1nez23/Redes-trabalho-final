@@ -75,7 +75,7 @@ int main() {
     RoutingTable routing_table;
     routing_init(&routing_table);
     routing_add(&routing_table, "10.0.0.4", 32, "10.0.0.4"); // rota especifica do receiver
-    routing_add(&routing_table, "10.0.0.0", 24, "10.0.0.4"); // rede local -> gateway
+    routing_add(&routing_table, "10.0.0.0", 24, "10.0.0.254"); // rede local -> gateway (proximo salto DIFERENTE da rota /32)
     routing_print(&routing_table);
 
     char my_ip[IP_LEN];
