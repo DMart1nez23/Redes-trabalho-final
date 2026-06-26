@@ -2,12 +2,14 @@
 #define ARP_H
 
 #include <arpa/inet.h>
+#include <time.h>
 
-#define ARP_PORT    5555
-#define ARP_REQUEST 1
-#define ARP_REPLY   2
-#define MAC_LEN     18
-#define IP_LEN      16
+#define ARP_PORT      5555
+#define ARP_REQUEST   1
+#define ARP_REPLY     2
+#define MAC_LEN       18
+#define IP_LEN        16
+#define ARP_CACHE_TTL 30   /* segundos ate uma entrada do cache expirar */
 
 typedef struct {
     int  type;
@@ -17,9 +19,10 @@ typedef struct {
 } ARPMessage;
 
 typedef struct {
-    char ip[IP_LEN];
-    char mac[MAC_LEN];
-    int  valid;
+    char   ip[IP_LEN];
+    char   mac[MAC_LEN];
+    int    valid;
+    time_t expires_at;   /* instante em que a entrada deixa de valer */
 } ARPCacheEntry;
 
 #define ARP_CACHE_SIZE 16

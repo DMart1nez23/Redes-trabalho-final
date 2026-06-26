@@ -10,6 +10,14 @@ static int _cache_lookup(ARPCache* cache, const char* ip, char* mac_out) {
     for (i = 0; i < ARP_CACHE_SIZE; i++) {
         if (cache->entries[i].valid &&
             strcmp(cache->entries[i].ip, ip) == 0) {
+            /* Entrada expirou? Entao e "removida" do cache (como em redes reais)
+               e o ARP precisa ser resolvido novamente. */
+            if (time(NULL) >= cache->entries[i].expires_at) {
+                cache->entries[i].valid = 0;
+                cache->count--;
+                printf("[ARP] Entrada de %s expirou e foi removida do cache\n", ip);
+                return 0;
+            }
             strncpy(mac_out, cache->entries[i].mac, MAC_LEN - 1);
             mac_out[MAC_LEN - 1] = '\0';
             return 1;
@@ -27,7 +35,10 @@ static void _cache_insert(ARPCache* cache, const char* ip, const char* mac) {
             cache->entries[i].ip[IP_LEN   - 1] = '\0';
             cache->entries[i].mac[MAC_LEN - 1] = '\0';
             cache->entries[i].valid = 1;
+            cache->entries[i].expires_at = time(NULL) + ARP_CACHE_TTL;
             cache->count++;
+            printf("[ARP] Entrada %s -> %s adicionada ao cache (expira em %ds)\n",
+                   ip, mac, ARP_CACHE_TTL);
             return;
         }
     }
@@ -160,8 +171,8 @@ int arp_sendto(
 }
 
 void arp_cache_print(const ARPCache* cache) {
-    char buf[1024];   
-    int  pos = 0;     
+    char buf[1024];
+    int  pos = 0;
     int  i, teve = 0;
 
     pos += snprintf(buf + pos, sizeof(buf) - pos,

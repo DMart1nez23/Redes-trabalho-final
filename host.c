@@ -49,7 +49,7 @@ void run_sender(const char* router_ip, const char* target_ip, int ttl) {
     inet_pton(AF_INET, router_ip, &router_addr.sin_addr);
 
     // Criar um pacote
-    strcpy(pkt.src_ip, "10.0.0.2"); 
+    strcpy(pkt.src_ip, "10.0.0.2");
     strcpy(pkt.dst_ip, target_ip);
     pkt.ttl = ttl;
     strcpy(pkt.data, "Olá do Emisor!");
@@ -62,15 +62,15 @@ void run_sender(const char* router_ip, const char* target_ip, int ttl) {
 int main(int argc, char *argv[]) {
     setvbuf(stdout, NULL, _IONBF, 0);
 
-    pthread_t tid;
-    ListenerArgs args;
-
-    strncpy(args.ip,  "10.0.0.4",         IP_LEN  - 1);
-    strncpy(args.mac, "AA:00:00:00:00:04", MAC_LEN - 1);
-    pthread_create(&tid, NULL, listener_thread, &args);
-
-
     if (argc > 1 && strcmp(argv[1], "receber") == 0) {
+        // Apenas o receiver responde ARP (anuncia seu proprio IP/MAC).
+        // O emissor NAO deve se declarar dono de 10.0.0.4.
+        pthread_t tid;
+        ListenerArgs args;
+        strncpy(args.ip,  "10.0.0.4",          IP_LEN  - 1);
+        strncpy(args.mac, "AA:00:00:00:00:04", MAC_LEN - 1);
+        pthread_create(&tid, NULL, listener_thread, &args);
+
         run_receiver();
     } else if ((argc == 4 || argc == 5) && strcmp(argv[1], "enviar") == 0) {
         int ttl = (argc == 5) ? atoi(argv[4]) : 5;   // TTL opcional (default 5)
